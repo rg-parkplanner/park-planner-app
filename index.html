@@ -366,6 +366,28 @@ a { color: var(--accent); }
         send(`booked ${R[T.i][0]} ${bt.value}`);
       }));
       plan.append(box, el("div", { class: "sub" }, "Book it in the Disney app, then tap here. Change the time if the app gave you another one."));
+      if (D.bg1) {  // owners who sent "bg1": copy the pick for the BG1 today bookmark (5-minute lifetime)
+        let exp = 0;
+        try { exp = JSON.parse(D.bg1.slice(D.bg1.indexOf("[")))[2] * 1000; } catch (e) { /* malformed: treat as expired */ }
+        const bgRow = el("div", { class: "row" }), bgNote = el("div", { class: "sub" });
+        const until = new Date(exp).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+        const expired = () => Date.now() >= exp;
+        const fresh = () => bgRow.replaceChildren(btn("Get a fresh BG1 pick", () => send("bg1")));
+        if (expired()) { fresh(); bgNote.textContent = "That BG1 pick expired. Ask for a fresh one."; }
+        else {
+          bgRow.append(btn("Copy BG1 pick", async () => {
+            if (expired()) { fresh(); bgNote.textContent = "That BG1 pick expired. Ask for a fresh one."; return; }
+            try { await navigator.clipboard.writeText(D.bg1); bgNote.textContent = "Copied. Run the BG1 today bookmark in BG1 and paste it."; }
+            catch (e) {  // no clipboard in this view: show it selected for a manual copy
+              const ta = el("textarea", { readonly: "", rows: "3", style: "width:100%" }); ta.value = D.bg1;
+              bgRow.append(ta); ta.focus(); ta.select();
+              bgNote.textContent = "Copy this text, then run the BG1 today bookmark in BG1 and paste it.";
+            }
+          }));
+          bgNote.textContent = `Or book it with the BG1 picker: use the pick by ${until} ET.`;
+        }
+        plan.append(bgRow, bgNote);
+      }
     }
     if (T.k !== "book") plan.append(box);
   }
