@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Park Day Loop</title>
+<script>window.__loopHash = location.hash;  // before Telegram's script, which may rewrite the hash</script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap">
+<!-- The bot's park-day checklist (bot command "loop"). No trip data lives in this file: the park days and
+     advance picks arrive in the link fragment (#p=base64url JSON), which browsers never send to the host. -->
+<style>
+/* Layout: one narrow column read on a phone in the park; the loop is a vertical flow with three branches that return to the plan. */
+:root {
+  --bg: #eef3f4; --surface: #ffffff; --ink: #11262e; --muted: #536a72; --line: #cfdcdf;
+  --ll: #0a7f78; --ll-soft: #dcf2ef; --bg1: #8a3ba6; --bg1-soft: #f1e4f6; --walk: #9a6a12; --walk-soft: #f8edd6;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px }
+main { max-width: 560px; margin: 0 auto; display: grid; gap: 22px }
+h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0 }
+h1 { font-size: 2rem; line-height: 1.05; letter-spacing: -0.02em }
+h2 { font-size: 1.15rem; display: flex; align-items: baseline; gap: 8px }
+.kicker { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 700 }
+header { display: grid; gap: 10px }
+.days { display: flex; gap: 8px; flex-wrap: wrap }
+.days button { font: 700 .95rem var(--body); border: 2px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer }
+.days button[aria-pressed="true"] { border-color: var(--ll); background: var(--ll-soft) }
+.days button:focus-visible, .copy:focus-visible { outline: 3px solid var(--bg1); outline-offset: 2px }
+section { display: grid; gap: 10px }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.steps li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  display: grid; grid-template-columns: 1.6rem 1fr; gap: 2px 8px; align-items: start }
+.n { font: 800 1rem var(--display); color: var(--muted) }
+.steps p { margin: 0; min-width: 0 }
+.sub { color: var(--muted); font-size: .9rem }
+.cmd { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px }
+code { font: .95rem var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px }
+.copy { font: 700 .8rem var(--body); border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 6px; padding: 3px 8px; cursor: pointer }
+.copy.done { border-color: var(--ll); color: var(--ll) }
+/* the loop */
+.node { background: var(--surface); border: 2px solid var(--ink); border-radius: 12px; padding: 10px 12px; font-weight: 700; text-align: center }
+.down { text-align: center; color: var(--muted); font-size: 1.2rem; line-height: 1; margin: -4px 0 }
+.branches { display: grid; gap: 10px }
+.branch { border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; border: 1px solid var(--line); min-width: 0 }
+.branch h3 { margin: 0; font: 800 1rem var(--display) }
+.branch ol { margin: 0; padding-left: 1.2rem; display: grid; gap: 3px }
+.branch .back { font-size: .85rem; font-weight: 700 }
+.b-ll { background: var(--ll-soft) } .b-ll h3, .b-ll .back { color: var(--ll) }
+.b-bg1 { background: var(--bg1-soft) } .b-bg1 h3, .b-bg1 .back { color: var(--bg1) }
+.b-walk { background: var(--walk-soft) } .b-walk h3, .b-walk .back { color: var(--walk) }
+.tag { font: 700 .68rem var(--body); letter-spacing: .08em; text-transform: uppercase; border-radius: 4px; padding: 1px 6px;
+  border: 1px solid currentColor }
+table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top }
+tr:first-child td { border-top: 0 }
+td:first-child { color: var(--muted); width: 45% }
+.rules { margin: 0; padding-left: 1.2rem; display: grid; gap: 6px }
+.picks { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0 }
+.picks li { display: flex; gap: 10px; align-items: baseline; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; padding: 8px 12px }
+.picks time { font: 700 .95rem var(--mono); font-variant-numeric: tabular-nums; min-width: 4.6rem; color: var(--ll) }
+.t1 { color: var(--bg1); font-weight: 700; font-size: .8rem }
+footer { color: var(--muted); font-size: .85rem }
+@media (prefers-reduced-motion: no-preference) { .copy { transition: color .15s, border-color .15s } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="kicker">Walt Disney World · times are Eastern</span>
+    <h1>Park Day Loop</h1>
+    <div class="days" role="group" aria-label="Park day" data-days></div>
+  </header>
+
+  <section aria-labelledby="h-morning">
+    <h2 id="h-morning">Before you go in</h2>
+    <ol class="steps">
+      <li><span class="n">1</span><p>Open <b>BG1</b> (Walt Disney World), tap the <b>BG1 to bot</b> bookmark, paste the result in the bot chat.
+        <br><span class="sub">Lets the bot see your real bookings and tap-ins.</span></p></li>
+      <li><span class="n">2</span><p>Tell the bot which park.
+        <br><span class="cmd"><code data-park-cmd>park MK</code><button class="copy" type="button" data-copy-park>Copy</button></span></p></li>
+      <li><span class="n">3</span><p>Turn on BG1 picks for today.
+        <br><span class="cmd"><code>bg1</code><button class="copy" type="button" data-copy="bg1">Copy</button></span></p></li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="h-loop">
+    <h2 id="h-loop">The loop <span class="sub">repeat all day</span></h2>
+    <div class="node">Check the plan <span class="sub">(bot reply or Open planner)</span></div>
+    <div class="down" aria-hidden="true">↓</div>
+    <div class="node">What's the next step?</div>
+    <div class="down" aria-hidden="true">↓</div>
+    <div class="branches">
+      <div class="branch b-ll">
+        <h3>Ride with Lightning Lane <span class="tag">window open</span></h3>
+        <ol><li>Tap in at the ride.</li><li>The bot sees it in about a minute, or tap <b>Tapped in</b> on the planner.</li></ol>
+        <span class="back">↺ back to the plan (a refill opens now)</span>
+      </div>
+      <div class="branch b-bg1">
+        <h3>Book a refill now <span class="tag">BG1</span></h3>
+        <ol>
+          <li>Planner page: tap <b>Copy BG1 pick</b>.</li>
+          <li>BG1 → <b>Today</b> → your park → run the <b>BG1 today</b> bookmark → paste.</li>
+          <li><b>Find</b> on the list, <b>Find</b> on the offer.</li>
+          <li><b>Review &amp; submit</b> → check the time and 3 guests → confirm.</li>
+          <li>Booked. The bot picks it up in about a minute; if not, send <code>booked RIDE 12:55</code>.</li>
+        </ol>
+        <span class="back">↺ back to the plan</span>
+      </div>
+      <div class="branch b-walk">
+        <h3>Standby ride, meet or meal</h3>
+        <ol><li>Do it.</li><li>Tap <b>Rode it</b> or <b>Lunch done</b> on the planner (or send <code>did RIDE</code>).</li></ol>
+        <span class="back">↺ back to the plan</span>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-any">
+    <h2 id="h-any">Any time</h2>
+    <table>
+      <tr><td>Ride down or not wanted</td><td><code>skip RIDE</code> <span class="sub">put back: <code>unskip RIDE</code></span></td></tr>
+      <tr><td>BG1 pick expired (5 min)</td><td><b>Get a fresh BG1 pick</b> or <span class="cmd"><code>bg1</code><button class="copy" type="button" data-copy="bg1">Copy</button></span></td></tr>
+      <tr><td>Not sure if it booked</td><td>Check <b>Plans</b> in the Disney app first</td></tr>
+      <tr><td>Leaving early</td><td><span class="cmd"><code>leave 6:30pm</code><button class="copy" type="button" data-copy="leave 6:30pm">Copy</button></span></td></tr>
+      <tr><td>Done for the day</td><td><span class="cmd"><code>bg1 off</code><button class="copy" type="button" data-copy="bg1 off">Copy</button></span></td></tr>
+    </table>
+  </section>
+
+  <section aria-labelledby="h-rules">
+    <h2 id="h-rules">Three rules</h2>
+    <ol class="rules">
+      <li>A new Lightning Lane opens only after you <b>tap in</b> on one you hold, or a window passes.</li>
+      <li>BG1 picks <b>expire after 5 minutes</b>. Use the latest one.</li>
+      <li>Nothing books until you <b>confirm</b> in the picker.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="h-picks" data-picks-section hidden>
+    <h2 id="h-picks">Advance picks · <span data-park-name>Magic Kingdom</span></h2>
+    <ul class="picks" data-picks></ul>
+    <span class="sub">Your planned advance picks. Each return window is an hour from these times; check Plans for the exact times Disney gave you.</span>
+  </section>
+
+  <footer>Planner bot and BG1 picker. The bot never books; you confirm each booking in BG1.</footer>
+</main>
+
+<script>
+(() => {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg && tg.platform && tg.platform !== "unknown") {
+    tg.ready(); tg.expand();
+    try { tg.setHeaderColor("#eef3f4"); tg.setBackgroundColor("#eef3f4"); } catch (e) { /* older Telegram */ }
+  }
+  // {"v":1,"days":[{"date":"YYYY-MM-DD","park":"MK","name":"Magic Kingdom","picks":[["9:00 AM","Ride name",1],...]}]}  (1 = Tier 1)
+  let data = { days: [] };
+  try {
+    const raw = new URLSearchParams((window.__loopHash || location.hash).replace(/^#/, "")).get("p") || "";
+    const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64 + "=".repeat((4 - b64.length % 4) % 4)), c => c.charCodeAt(0));
+    if (raw) data = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) { /* no or unreadable plan: show the loop without days */ }
+  const days = (data.days || []).filter(d => d && d.park);
+  const box = document.querySelector("[data-days]"), list = document.querySelector("[data-picks]");
+  const label = d => {
+    const dt = new Date(d.date + "T12:00:00Z");
+    return (d.park === "EP" ? "EPCOT" : d.park) + " · " + dt.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+  };
+  function show(i) {
+    const d = days[i];
+    box.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
+    document.querySelector("[data-park-cmd]").textContent = "park " + d.park;
+    document.querySelector("[data-park-name]").textContent = d.name || d.park;
+    document.querySelector("[data-picks-section]").hidden = !(d.picks || []).length;
+    list.replaceChildren(...(d.picks || []).map(([t, ride, t1]) => {
+      const li = document.createElement("li");
+      const time = document.createElement("time"); time.textContent = t;
+      const name = document.createElement("span"); name.textContent = ride;
+      li.append(time, name);
+      if (t1) { const s = document.createElement("span"); s.className = "t1"; s.textContent = "Tier 1"; li.append(s); }
+      return li;
+    }));
+    try { localStorage.setItem("parkday", d.date); } catch (e) { /* storage blocked: fine */ }
+  }
+  if (days.length) {
+    days.forEach((d, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.id = "day-" + i; b.textContent = label(d); b.addEventListener("click", () => show(i));
+      box.append(b);
+    });
+    // today's park day (Eastern) if it is one, else the saved choice, else the first day
+    const et = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+    let saved = null; try { saved = localStorage.getItem("parkday"); } catch (e) {}
+    let i = days.findIndex(d => d.date === et);
+    if (i < 0) i = Math.max(0, days.findIndex(d => d.date === saved));
+    show(i);
+  } else {
+    box.hidden = true;
+  }
+  async function copy(btn, text) {
+    try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; btn.classList.add("done"); }
+    catch (e) {
+      const code = btn.previousElementSibling; const r = document.createRange(); r.selectNodeContents(code);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = "Selected";
+    }
+    setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1600);
+  }
+  document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", () => copy(b, b.dataset.copy)));
+  document.querySelector("[data-copy-park]").addEventListener("click", e => copy(e.currentTarget, document.querySelector("[data-park-cmd]").textContent));
+})();
+</script>
+</body>
+</html>
